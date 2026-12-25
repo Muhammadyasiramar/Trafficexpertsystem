@@ -1,0 +1,216 @@
+"""Traffic Expert System: 100 rules, 300 assertions, forward/backward chaining, text interface.
+Run: python expert_system.py"""
+import re
+
+# knowledge base: "condition 1 | condition 2 => conclusion"
+KB = """
+# Signal Control
+Queue length on the main approach exceeds 30 vehicles | Cross-street queue is below 5 vehicles => Extend main-road green phase by 20 seconds
+Cross-street queue exceeds 20 vehicles | Main-road queue is below 10 vehicles => Switch the green phase to the cross street
+Loop sensor failure is detected | Traffic volume is moderate => Switch the junction to a fixed-time signal plan
+Emergency vehicle is approaching the junction | Signal is red for the emergency vehicle's approach => Pre-empt the signal and give green to the emergency vehicle
+Time of day is morning peak (7 to 10 AM) | Inbound flow is greater than outbound flow => Activate the inbound-priority signal plan
+Time of day is evening peak (4 to 8 PM) | Outbound flow is greater than inbound flow => Activate the outbound-priority signal plan
+Time of day is late night (11 PM to 5 AM) | Traffic volume is very low => Set signals to flashing amber mode
+Adjacent junction signals are out of coordination | A platoon of vehicles is arriving => Apply a green-wave offset adjustment
+Left-turn queue blocks the through lane | Left-turn volume is high => Add a protected left-turn phase
+Signal lamp failure is reported | Junction is a major intersection => Dispatch a maintenance crew and deploy a traffic officer
+# Congestion Control
+Average speed is below 15 km/h | Road occupancy exceeds 80 percent => Congestion level is severe
+Average speed is between 15 and 30 km/h | Road occupancy is between 50 and 80 percent => Congestion level is moderate
+Congestion level is severe | Alternate route has low occupancy => Divert traffic to the alternate route
+Congestion persists for more than 20 minutes | No accident has been reported => Suspect a bottleneck and inspect lane capacity
+Congestion is detected near a school zone | Time is school opening or closing hours => Deploy a traffic warden and extend crossing time
+Congestion is detected on an expressway | Entry ramp volume is high => Activate ramp metering
+Congestion level is severe | Variable message signs are available => Display congestion warning and detour advice
+Toll plaza delay exceeds 15 minutes | Manual toll lanes are open => Open additional lanes and promote electronic-tag lanes
+Congestion forecast shows a rising trend | Peak hour is approaching => Pre-emptively activate the peak-hour plan and alert drivers
+Congestion is clearing | Average speed is above 40 km/h => Restore the normal signal plan and remove diversions
+# Weather and Road Surface
+Heavy rain is detected | Road surface is wet => Reduce the advisory speed limit by 20 km/h
+Visibility is below 100 metres | Fog is present => Activate fog warning signs and lower the speed limit to 40 km/h
+Temperature is below 2 degrees Celsius | Road surface is wet => Warn of black ice and dispatch gritting trucks
+Snowfall is detected | Road is on a hill or slope => Close the slope to heavy vehicles and require snow chains
+Wind speed exceeds 60 km/h | Road is a bridge or flyover => Restrict high-sided vehicles and motorcycles
+Flooding is reported on the road | Water depth exceeds 30 cm => Close the road and announce a diversion
+Dust storm reduces visibility | Vehicle speed exceeds 60 km/h => Issue a slow-down alert to drivers
+Sun glare is intense | Road faces east or west at sunrise or sunset => Display a glare warning to drivers
+Rain has just started after a dry spell | Road surface has oil residue => Warn of a slippery road for the next 30 minutes
+Thunderstorm warning is issued | Traffic signals rely on grid power => Switch the signals to backup battery supply
+# Speed and Driver Behaviour
+Vehicle speed exceeds the limit by more than 20 km/h | Speed camera captures the number plate => Issue a high-speed violation ticket
+Vehicle changes lanes repeatedly | Vehicle speed is above the traffic average => Flag aggressive driving and alert the patrol
+Vehicle drifts between lanes | Time is late night or early morning => Suspect driver drowsiness and show a rest-stop alert
+Vehicle drifts and speed varies irregularly | Driver reaction is slow => Suspect impaired driving and notify the police
+Driver is detected using a mobile phone | Vehicle is moving => Issue a distracted-driving warning
+Following distance is less than 1 second | Vehicle speed exceeds 80 km/h => Display a tailgating warning
+Vehicle runs a red light | Cross traffic has a green signal => Trigger a collision-risk alert and log the violation
+Vehicle is driving against the traffic flow | Road is a divided highway => Raise a wrong-way alert and warn oncoming traffic
+Vehicle is stopped on the highway shoulder | Hazard lights are off => Dispatch a patrol to check the vehicle
+Driver has driven continuously for over 4 hours | Fatigue score is high => Recommend a mandatory rest break
+# Intersection and Pedestrian Safety
+Pedestrian is waiting at a crossing | Pedestrian button is pressed => Schedule the pedestrian phase in the next cycle
+Pedestrian is still crossing when the countdown ends | Pedestrian is elderly or disabled => Extend pedestrian clearance time by 10 seconds
+Children are detected near the crossing | Vehicle speed exceeds 30 km/h => Activate flashing school-zone warning lights
+Pedestrian is crossing outside the crosswalk | Vehicle is approaching at high speed => Flash warning lights and alert the approaching vehicle
+Cyclist is detected at the junction | Right-turning vehicle is present => Display a cyclist conflict warning
+Junction has more than 5 accidents per year | Junction visibility is poor => Classify the junction as a black spot and recommend a lighting upgrade
+Vehicle is blocking the box junction | Junction exit is congested => Issue a box-junction violation warning
+Crosswalk lighting is faulty | Time is after dark => Raise a maintenance alert and place temporary flashing beacons
+Roundabout entry volume is high | Circulating flow is dense => Activate roundabout metering signals
+Railway crossing barrier is lowering | Vehicle queue has formed on the track => Trigger an emergency alert and notify railway control
+# Vehicle Condition
+Tyre pressure is below the safe level | Vehicle speed exceeds 80 km/h => Warn the driver of blowout risk
+Brake system fault is reported | Vehicle is descending a slope => Send a high-risk alert and advise using the escape lane
+Vehicle emits excessive smoke | Engine overheating is detected => Advise the driver to pull over safely
+Headlights are off | Visibility is low => Issue a headlight warning
+Vehicle is overloaded | Weighbridge reading exceeds the limit => Stop the vehicle and issue an overload fine
+Vehicle fitness certificate has expired | Number plate is read by an ANPR camera => Record a violation and notify the owner
+Vehicle has broken down in a traffic lane | Traffic is approaching at speed => Activate an upstream lane-closure warning
+Vehicle is leaking fuel | Fuel is on the road surface => Raise a fire-hazard alert and close the lane
+Truck cargo is unsecured | Truck is travelling on a highway => Alert the patrol to stop the truck and secure the load
+Vehicle emits excessive exhaust | Low-emission zone is active => Issue an emission violation notice
+# Accident Detection and Response
+Sudden drop in vehicle speed to zero | Impact sensor reports a high g-force => Accident is detected
+Accident is detected | Injuries are reported => Dispatch an ambulance and the police
+Accident is detected | Fire or smoke is visible => Dispatch the fire service immediately
+Accident is detected | Traffic lanes are blocked => Activate upstream warning and lane diversion
+Accident is detected | Only property damage is reported => Dispatch a patrol and advise moving vehicles aside
+Accident involves a hazardous-material truck | Spill is reported => Dispatch a hazmat team and close a 500 m zone
+Multiple vehicles are involved | Accident is on a highway => Declare a major incident and activate the emergency plan
+Accident is detected | Ambulance route is congested => Create a green corridor for the ambulance
+Accident has been cleared | Blocked lane is open again => Remove warnings and restore the normal signal plan
+Secondary-accident risk exists | Queue is forming at the crash site tail => Display queue-end warning and reduce the upstream speed limit
+# Road Works and Infrastructure
+Road works are in progress | One lane is closed => Display lane-closure signs and reduce the speed limit to 40 km/h
+Road works are scheduled | Time is peak hour => Postpone the works to off-peak hours
+Pothole is reported | Pothole depth exceeds 10 cm => Raise an urgent repair ticket and warn drivers
+Street light is out | Road is a high-speed road => Raise a priority maintenance request
+Bridge load sensor shows overload | Heavy vehicles are queuing on the bridge => Restrict heavy vehicles and limit bridge entry
+Road markings are faded | Accident rate on the road is increasing => Schedule re-marking of the road
+Traffic sign is damaged or missing | Sign is mandatory (stop or give way) => Install a temporary sign immediately
+Road surface has cracks | Rain is expected => Schedule preventive sealing
+Landslide or debris is on the road | Road is a hill road => Close the road and deploy a clearance team
+Speed bump is missing near a school | Speeds above 40 km/h are recorded => Recommend installing a speed hump
+# Public Transport and Heavy Vehicles
+Bus is running late by over 10 minutes | Bus lane contains general traffic => Grant bus signal priority and enforce the bus lane
+Bus stop is overcrowded | Next bus is more than 10 minutes away => Dispatch an additional bus
+Heavy vehicle is in the city centre | Time is daytime peak => Issue a heavy-vehicle time-restriction violation
+Truck is turning at a narrow junction | Pedestrians are present => Hold the pedestrian phase until the truck clears
+Metro or tram disruption is reported | Road demand is rising => Activate extra bus services and adjust signals
+School bus is stopped | Children are boarding => Warn following vehicles to stop
+Taxi is stopped in a traffic lane | Traffic is blocked behind it => Send a no-stopping warning and move the vehicle
+Heavy vehicle speed exceeds 60 km/h | Road has a downhill gradient => Issue a rollover-risk warning
+Bus rapid transit lane is blocked | Blockage lasts more than 5 minutes => Dispatch a patrol to clear the lane
+Public transport usage is high | Event has just ended => Increase service frequency and extend pedestrian phases
+# Parking, Events and Route Guidance
+Parking lot is full | Vehicles are circling for parking => Display a parking-full message and suggest alternative lots
+Illegal parking is detected | Parked vehicle narrows the lane => Issue a parking fine and dispatch a tow vehicle
+Large event is scheduled | Event starts within 2 hours => Activate the event traffic management plan
+Event has ended | Crowd is leaving by road => Activate the exit-flow signal plan and pedestrian marshals
+VIP or convoy movement is planned | Route is on a main road => Plan temporary rolling closures and notify drivers
+Public holiday is declared | Long-distance traffic is expected => Activate the holiday traffic plan and issue travel advice
+Driver requests the fastest route | Main route is congested => Recommend the least-time alternative route
+Driver requests the safest route | A route contains a black spot => Recommend a route that avoids the black spot
+Protest or road blockade is reported | Road is a main artery => Announce detours and notify the police
+Parking occupancy is below 30 percent | Neighbouring area is congested => Promote park-and-ride and display parking availability
+"""
+
+TEXT, RULES, d = {}, [], -1
+for line in KB.strip().splitlines():
+    if line.startswith("#"):
+        d += 1; k = 0; continue
+    c1, c2, concl = re.split(r" \| | => ", line)
+    ids = (30*d + 2*k + 1, 30*d + 2*k + 2, 30*d + 21 + k)
+    for i, t in zip(ids, (c1, c2, concl)): TEXT[i] = t
+    RULES.append({"id": 10*d + k + 1, "if": ids[:2], "then": ids[2]}); k += 1
+assert len(RULES) == 100 and len(TEXT) == 300
+
+CONCL = {TEXT[r["then"]]: r["then"] for r in RULES}
+FIRST = {}
+for i in sorted(TEXT): FIRST.setdefault(TEXT[i], i)
+canon = lambda a: CONCL.get(TEXT[a], FIRST[TEXT[a]])
+for r in RULES: r["if"] = tuple(canon(a) for a in r["if"])
+URGENT = {4, 38, 50} | set(range(61, 71))
+
+wm, fired = {}, []
+
+# inference engine
+def forward():
+    new = []
+    while True:
+        ready = [r for r in RULES if r not in fired and all(c in wm for c in r["if"])]
+        if not ready: return new
+        r = min(ready, key=lambda r: (r["id"] not in URGENT, r["id"]))
+        fired.append(r); new.append(r); wm[canon(r["then"])] = r
+
+def prove(goal, ask):
+    goal = canon(goal)
+    if goal in wm: return True
+    makers = [r for r in RULES if canon(r["then"]) == goal]
+    for r in makers:
+        if all(prove(c, ask) for c in r["if"]):
+            fired.append(r); wm[goal] = r; return True
+    if not makers and ask(goal): wm[goal] = None; return True
+    return False
+
+def why(a, depth=0):
+    r = wm[a]; pad = "  " * depth
+    if r is None: return [pad + "A%03d %s (you told me)" % (a, TEXT[a])]
+    out = [pad + "A%03d %s <- rule R%03d" % (a, TEXT[a], r["id"])]
+    for c in r["if"]: out += why(c, depth + 1)
+    return out
+
+def near_miss():
+    for r in sorted(RULES, key=lambda r: r["id"] not in URGENT):
+        miss = [c for c in r["if"] if c not in wm]
+        if r not in fired and len(miss) == 1 and len(r["if"]) > 1: return miss[0]
+
+A = lambda d, k, j: 30*d + (2*k + j + 1 if j < 2 else 21 + k)
+SYN = {"downpour": A(2,0,0), "raining": A(2,0,0), "wet": A(2,0,1), "slippery": A(2,0,1),
+       "fog": A(2,1,1), "flood": A(2,5,0), "snow": A(2,3,0), "crash": A(6,0,2),
+       "collision": A(6,0,2), "accident": A(6,0,2), "hurt": A(6,1,1), "injur": A(6,1,1),
+       "burning": A(6,2,1), "smoke": A(6,2,1), "fire": A(6,2,1), "blocked": A(6,3,1),
+       "ambulance": A(0,3,0), "siren": A(0,3,0), "jam": A(1,0,0), "crawling": A(1,0,0),
+       "flat tyre": A(5,0,0), "sleepy": A(3,2,0), "drowsy": A(3,2,0),
+       "phone": A(3,4,0), "wrong way": A(3,7,0), "red light": A(3,6,0),
+       "pothole": A(7,2,0), "landslide": A(7,8,0), "parking full": A(9,0,0)}
+# natural language interface
+words = lambda s: {w.rstrip("s") for w in re.findall(r"[a-z0-9]+", s.lower()) if len(w) > 2 or w.isdigit()}
+
+def understand(text):
+    low, found = text.lower(), set()
+    found |= {canon(a) for k, a in SYN.items() if k in low}
+    for a, t in TEXT.items():
+        common = words(text) & words(t)
+        if len(common) >= min(3, len(words(t))) and len(common) >= 0.8 * len(words(t)): found.add(canon(a))
+    return found
+
+def say(rules): return "\n".join("  [R%03d] %s." % (r["id"], TEXT[r["then"]]) for r in rules)
+
+def main():
+    print("Smart Traffic Expert System (%d rules, %d assertions). Say 'why', 'facts', 'reset' or 'quit'." % (len(RULES), len(TEXT)))
+    pending = None
+    while True:
+        text = input("\nYou: ").strip(); low = text.lower()
+        if low in ("quit", "exit"): break
+        if low == "reset": wm.clear(); fired.clear(); print("System: Memory cleared."); continue
+        if low == "facts": print("System:", *["A%03d %s" % (a, TEXT[a]) for a in sorted(wm)] or ["none"], sep="\n  "); continue
+        if low.startswith("why"):
+            print("System:\n" + ("\n".join(why(canon(fired[-1]["then"]))) if fired else "Nothing concluded yet.")); continue
+        if pending and low in ("yes", "no", "y", "n"):
+            if low[0] == "y": wm[pending] = None
+            pending = None; out = ["Noted."]
+        else:
+            found = understand(text)
+            if not found: print("System: I could not match that. Try: 'heavy rain and the road is wet'."); continue
+            for a in found: wm.setdefault(a, None)
+            out = ["Understood: " + "; ".join(TEXT[a].lower() for a in found) + "."]
+        new = forward()
+        out.append("Recommendations:\n" + say(new) if new else "No rule applies yet.")
+        pending = near_miss()
+        if pending: out.append("Question: is it true that %s? (yes/no)" % TEXT[pending].lower())
+        print("\nSystem: " + "\n".join(out))
+
+if __name__ == "__main__":
+    main()
